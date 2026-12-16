@@ -1,0 +1,3 @@
+import { Globe2 } from 'lucide-react'
+import WaitlistForm from './WaitlistForm'
+export default function Hero() { return <section id="home" className="hero section-shell"><div className="hero-copy"><div className="status"><span/> COMING SOON</div><h1>Commerce is<br/> changing.<br/><em>Be ready.</em></h1><p className="hero-description">A smarter, simpler marketplace for businesses and shoppers across Africa.</p><WaitlistForm id="hero-email"/><div className="africa-label"><Globe2 size={20}/> <span>Built for Africa</span></div></div><div className="hero-art"><img src="/images/hero-shopping-bag.png" alt="Vora Market shopping bag with green and yellow brand accents"/></div></section> }
