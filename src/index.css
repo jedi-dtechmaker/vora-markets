@@ -37,3 +37,9 @@ body{background:#fbfcfa}.site-header{background:rgba(251,252,250,.95)}
 /* Keep the dialog above sticky navigation and scroll only its contents. */
 .modal-backdrop{z-index:1000;overflow-y:auto;overscroll-behavior:contain;padding:max(20px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}
 .signup-dialog{max-height:calc(100vh - 40px);max-height:calc(100dvh - 40px);overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+/* Official Vora Market logo, supplied by the brand. */
+.brand-logo{display:block;width:210px;height:auto;max-width:100%}
+.brand-light{padding:8px 10px;background:#fff;border-radius:6px}
+.brand-light .brand-logo{width:180px}
+.footer-main .footer-brand p{margin:8px 0 0;color:#fff}
+@media(max-width:700px){.brand-logo{width:185px}.brand-light .brand-logo{width:170px}}
