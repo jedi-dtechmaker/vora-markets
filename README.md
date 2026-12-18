@@ -1,12 +1,26 @@
 # Vora Market
 
-The waitlist sends signup details to your inbox using SMTP. No Laravel or database is required.
+The public landing page is a Vite/React build. Production on DirectAdmin uses PHP and MySQL, so it does not require Laravel or Node on the server.
 
-1. Copy `.env.example` to `.env` and fill in `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, and `SMTP_PASS`. Set `SMTP_SECURE=true` for port 465. For port 587, use `false`.
-2. Emails go to `SMTP_USER` by default. Set `WAITLIST_TO` to use a different inbox and `SMTP_FROM` if your provider requires a different sender address.
-3. Run `yarn install` and `yarn dev` for local development. The frontend and SMTP server start together.
-4. For production, run `yarn build` followed by `yarn start` on a host that runs Node.js. Configure the same environment variables on that host.
+## DirectAdmin setup
 
-Keep `.env` private. SMTP credentials must never use a `VITE_` prefix or be placed in frontend code. Each signup is emailed to the configured inbox; this setup does not maintain a separate database of subscribers. The built-in rate limit applies per server instance.
+1. Create a MySQL database and database user in DirectAdmin. Grant the user all privileges on that database.
+2. Open phpMyAdmin, select the database, and import [`database.sql`](database.sql).
+3. Pull the `site-build` branch into `~/domains/voramarkets.com.ng/public_html` as described below. It includes the static site, PHP API, and `/admin/` page.
+4. On the server, copy `public/api/config.example.php` to `public/api/config.php` and fill in the DirectAdmin database values. Set a long random `ip_salt` and `admin_token`. This file is intentionally ignored by Git.
+5. Copy `public/admin/config.example.php` to `public/admin/config.local.php`, fill in the same database values, choose an admin username, and add a password hash. Generate a hash with `php -r "echo password_hash('YOUR_PASSWORD', PASSWORD_DEFAULT), PHP_EOL;"`.
+6. Confirm PHP has PDO MySQL enabled. Open `https://voramarkets.com.ng/admin/` and sign in.
 
-For DirectAdmin hosts without Node in the shell, GitHub Actions builds the frontend on pushes to `main` and publishes the generated files to the `site-build` branch. Fetch that branch from the private checkout and extract it into the domain's `public_html`; the branch contains only public frontend files. The SMTP waitlist still requires the Node server and an `/api/waitlist` route on the host.
+The signup endpoint is `/api/waitlist` and stores waitlist entries in MySQL. `/api/track` records page views; the admin dashboard groups views by country when DirectAdmin, Cloudflare, or a reverse proxy provides a country header. Visitors are represented by a salted hash rather than a raw IP.
+
+## Updating the live site
+
+GitHub Actions builds the frontend whenever `main` changes and publishes the result to `site-build`. On DirectAdmin:
+
+```bash
+cd ~/vora-market
+git fetch origin site-build
+git archive FETCH_HEAD | tar -x -C ~/domains/voramarkets.com.ng/public_html
+```
+
+The archive contains the PHP files, but it cannot contain your ignored `config.php` or `config.local.php`; those remain on the server across updates. Apache rewrite rules in `.htaccess` map `/api/waitlist` and `/api/track` to their PHP handlers.

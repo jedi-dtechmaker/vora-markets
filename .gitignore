@@ -10,3 +10,6 @@ dist/
 !.yarn/sdks
 !.yarn/versions
 .pnp.*
+
+public/api/config.php
+public/admin/config.local.php
