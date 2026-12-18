@@ -1,0 +1,3 @@
+Options -MultiViews
+RewriteEngine On
+RewriteRule ^api/(waitlist|track|admin)/?$ /api/$1.php [END,QSA]
