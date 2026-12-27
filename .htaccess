@@ -1,3 +1,8 @@
 Options -MultiViews
 RewriteEngine On
-RewriteRule ^api/(waitlist|track|admin)/?$ /api/$1.php [END,QSA]
+RewriteRule ^api/(waitlist|track|admin|settings|catalog|account|seller|onboarding|media|chat|orders|payments)/?$ /api/$1.php [END,QSA]
+RewriteRule ^api/ - [L]
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+RewriteRule ^ page.php [L]
