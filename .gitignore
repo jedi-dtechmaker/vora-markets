@@ -13,3 +13,7 @@ dist/
 
 public/api/config.php
 public/admin/config.local.php
+
+# Local development database and credentials
+.local/
+/storage/

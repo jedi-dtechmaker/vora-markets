@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowRight, LockKeyhole, Mail, X } from 'lucide-react'
+import { ArrowRight, Check, LockKeyhole, Mail, X } from 'lucide-react'
 import { joinWaitlist } from '../services/api'
 
 const categories = ['Business owner', 'Online seller', 'Supplier or vendor', 'Shopper', 'Developer', 'Other']
@@ -91,7 +91,7 @@ export default function WaitlistForm({ id }) {
         <div className="signup-dialog" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} tabIndex="-1" ref={dialog}>
           <button type="button" className="close-dialog" aria-label="Close signup" onClick={() => setOpen(false)} disabled={status === 'loading'}><X size={20}/></button>
           {status === 'success' ? <div className="success-message">
-            <span className="success-icon">✓</span><h2 id={`${id}-title`}>You’re on the list.</h2>
+            <span className="success-icon"><Check size={24} aria-hidden="true"/></span><h2 id={`${id}-title`}>You’re on the list.</h2>
             <p>Thanks for joining us. We’ll be in touch when there’s news to share.</p>
             <button className="button button-dark" onClick={() => setOpen(false)}>Done</button>
           </div> : <>

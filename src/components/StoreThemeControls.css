@@ -1,0 +1,9 @@
+.store-theme-controls{display:grid;gap:15px;margin:12px 0;color:#164b36}
+.store-theme-heading{display:grid;gap:4px;font-size:14px}.store-theme-heading span{font-size:12px;font-weight:400;color:#65796c}
+.store-theme-field{display:grid;gap:7px;font-size:12px;font-weight:700}
+.store-theme-field select{width:100%;min-height:44px;border:1px solid #dce8de;border-radius:10px;padding:10px 12px;background:#fff;color:#173f30;font:inherit;font-size:14px}
+.store-theme-colors{display:grid;grid-template-columns:1fr 1fr;gap:12px}.store-theme-color{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border:1px solid #dce8de;border-radius:10px;font-size:12px;font-weight:700}
+.store-theme-color input[type=color]{width:36px;height:30px;min-height:0;padding:0;border:0;background:transparent;cursor:pointer}
+.store-theme-preview{display:grid;gap:6px;padding:18px;border:1px solid #dce8de;border-radius:12px;background:var(--store-background);color:var(--store-background-ink);font-family:var(--store-font)}
+.store-theme-preview small{font-size:9px;letter-spacing:.08em}.store-theme-preview strong{font-size:21px}.store-theme-preview>span:not(.store-theme-preview-button){font-size:12px}.store-theme-preview-button{width:max-content;margin-top:6px;padding:8px 14px;border-radius:18px;background:var(--store-primary);color:var(--store-primary-ink);font-size:11px;font-weight:700}
+.account-fields .store-theme-color{display:flex}.account-fields .store-theme-color input[type=color]{width:36px;height:30px;padding:0;border:0;background:transparent}

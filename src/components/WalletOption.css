@@ -1,0 +1,9 @@
+.wallet-option{margin:12px 0}
+.wallet-option-button{width:100%;min-height:46px;display:flex;align-items:center;justify-content:center;gap:8px;padding:10px 14px;border:1px solid #dce8de;border-radius:24px;background:#fff;color:#496d5b;font:inherit;font-size:13px;font-weight:700;opacity:1;cursor:not-allowed}
+.wallet-option-button small{font-size:10px;font-weight:700;color:#668276;background:#eef5ef;border-radius:12px;padding:4px 7px;white-space:nowrap}
+.wallet-option-dashboard{margin:22px 0;padding:16px;border:1px solid #dce8de;border-radius:14px;background:#f8fbf8}
+.wallet-option-copy{display:grid;gap:5px;margin-bottom:12px;color:#103b2b;font-size:14px}
+.wallet-option-copy span{color:#65796c;font-size:12px;line-height:1.45}
+.wallet-option-dashboard .wallet-option-button{background:#fff}
+.wallet-email-divider{display:flex;align-items:center;gap:12px;margin:16px 0;color:#6d8274;font-size:11px}
+.wallet-email-divider::before,.wallet-email-divider::after{content:'';height:1px;background:#e1ebe1;flex:1}

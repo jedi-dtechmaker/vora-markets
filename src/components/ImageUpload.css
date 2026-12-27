@@ -1,0 +1,17 @@
+.image-upload{display:grid;gap:9px;color:#164b36;font-size:12px}
+.image-upload-label,.image-upload-url{font-weight:700}
+.image-upload-picker{display:flex;align-items:center;justify-content:center;gap:9px;min-height:48px;padding:12px;border:1px dashed #9db9a8;border-radius:11px;background:#f8fbf8;color:#087957;font-weight:700;cursor:pointer}
+.image-upload-picker:focus-within{outline:2px solid #0a9960;outline-offset:2px}
+.image-upload-picker.is-uploading{opacity:.65;cursor:wait}
+.image-upload-picker input{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0}
+.image-upload small{color:#6d8274;line-height:1.4}
+.image-upload-preview{position:relative;display:flex;align-items:center;justify-content:center;height:160px;overflow:hidden;border-radius:10px;background:#f2f7f3;color:#6d8274}
+.image-upload-preview img{width:100%;height:100%;object-fit:contain}
+.image-upload-preview button{position:absolute;right:8px;top:8px;display:grid;place-items:center;width:34px;height:34px;border:1px solid #dce8de;border-radius:50%;background:#fff;color:#164b36;cursor:pointer}
+.image-upload details summary{color:#087957;font-weight:700;cursor:pointer}
+.image-upload-url{display:grid;gap:7px;margin-top:10px}
+.image-upload-url input{width:100%;min-height:44px;border:1px solid #dce8de;border-radius:11px;padding:11px 13px;color:#173f30;font:inherit;font-size:14px;font-weight:400}
+.image-upload .image-upload-error{margin:0;color:#bb3434;font-size:12px}
+.account-fields .image-upload-picker{display:flex;align-items:center;justify-content:center;color:#087957}
+.account-fields .image-upload-picker input{position:absolute;width:1px;height:1px;padding:0;border:0;opacity:0;overflow:hidden}
+.account-fields .image-upload-url{display:grid;color:#164b36}

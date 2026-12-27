@@ -1,0 +1,22 @@
+CREATE TABLE IF NOT EXISTS commerce_payments (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  buyer_id BIGINT UNSIGNED NOT NULL,
+  checkout_key CHAR(36) NOT NULL,
+  payment_reference VARCHAR(100) NOT NULL,
+  transaction_reference VARCHAR(150) NULL,
+  amount_minor BIGINT UNSIGNED NOT NULL,
+  amount_paid_minor BIGINT UNSIGNED NULL,
+  currency CHAR(3) NOT NULL,
+  environment ENUM('sandbox','live') NOT NULL,
+  status ENUM('initializing','pending','paid','failed','review') NOT NULL DEFAULT 'initializing',
+  provider_status VARCHAR(40) NULL,
+  checkout_url VARCHAR(2048) NULL,
+  initiation_started_at TIMESTAMP NULL DEFAULT NULL,
+  paid_at TIMESTAMP NULL DEFAULT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_payment_reference (payment_reference),
+  UNIQUE KEY uq_payment_checkout (buyer_id, checkout_key),
+  KEY idx_payment_status (status, updated_at),
+  CONSTRAINT fk_payment_buyer FOREIGN KEY (buyer_id) REFERENCES commerce_accounts(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
