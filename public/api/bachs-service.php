@@ -57,6 +57,15 @@ function vora_bachs_replay_event(array $settings, string $eventId, ?callable $tr
     if (($result['event_id'] ?? null) !== $eventId || !is_string($result['attempt_id'] ?? null) || !is_string($result['event_type'] ?? null)) throw new RuntimeException('Bachs did not confirm the webhook replay.');
     return $result;
 }
+function vora_bachs_endpoint_secret(array $settings, string $endpointId, string $siteUrl, ?callable $transport = null): string {
+    if (!preg_match('/^whe_[A-Za-z0-9_-]{1,145}$/D', $endpointId)) throw new InvalidArgumentException('Enter a valid Bachs webhook endpoint ID.');
+    $result = ($transport ?? 'vora_bachs_http')($settings, '/v1/webhooks/endpoints/'.rawurlencode($endpointId).'/secret', 'GET', null, null);
+    if (($result['endpoint_id'] ?? '') !== $endpointId || ($result['url'] ?? '') !== rtrim($siteUrl, '/').'/api/payments?event=bachs_webhook' || ($result['enabled'] ?? false) !== true) throw new RuntimeException('The Bachs webhook does not match this site or is disabled.');
+    if (!is_array($result['event_types'] ?? null) || !in_array('checkout.completed', $result['event_types'], true)) throw new RuntimeException('Subscribe the Bachs webhook to checkout.completed first.');
+    $secret = $result['secret'] ?? '';
+    if (!is_string($secret) || $secret === '' || strlen($secret) > 2048 || preg_match('/[\r\n]/', $secret)) throw new RuntimeException('Bachs did not return a valid webhook secret.');
+    return $secret;
+}
 function vora_bachs_initialize(PDO $db, array $payment, array $user, ?callable $transport = null, ?string $redirectUrl = null): array {
     if ($payment['status'] !== 'initializing') return $payment;
     $settings = vora_bachs_settings($payment['environment']);

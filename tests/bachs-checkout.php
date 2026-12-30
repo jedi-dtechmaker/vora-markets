@@ -222,6 +222,13 @@ $replay = vora_bachs_replay_event(vora_bachs_settings('sandbox'), 'evt_test_repl
     return ['event_id'=>'evt_test_replay', 'attempt_id'=>'wha_test', 'event_type'=>'checkout.completed'];
 });
 check($replay['event_type'] === 'checkout.completed', 'replay confirmation is returned');
+$endpointTransport = static function (array $settings, string $path, string $method): array {
+    check($settings['mode'] === 'sandbox' && $path === '/v1/webhooks/endpoints/whe_test/secret' && $method === 'GET', 'webhook secret fetched for selected endpoint');
+    return ['endpoint_id'=>'whe_test', 'url'=>'https://example.com/api/payments?event=bachs_webhook', 'enabled'=>true, 'event_types'=>['checkout.completed'], 'secret'=>'whsec_endpoint_test'];
+};
+check(vora_bachs_endpoint_secret(vora_bachs_settings('sandbox'), 'whe_test', 'https://example.com', $endpointTransport) === 'whsec_endpoint_test', 'matching webhook secret accepted');
+try { vora_bachs_endpoint_secret(vora_bachs_settings('sandbox'), 'whe_test', 'https://another.example', $endpointTransport); throw new RuntimeException('Wrong endpoint accepted'); }
+catch (RuntimeException $error) { check($error->getMessage() === 'The Bachs webhook does not match this site or is disabled.', 'wrong endpoint rejected'); }
 putenv('BACHS_ENABLED=true');
 putenv('BACHS_WALLET_ENABLED=true');
 check(vora_wallet_enabled(), 'configured wallet funding is available');
