@@ -17,6 +17,9 @@ try {
     $sql = file_get_contents(__DIR__.'/../database/20261230_wallet.sql');
     if ($sql === false) throw new RuntimeException('Wallet migration is missing.');
     foreach (explode(';', $sql) as $statement) if (trim($statement) !== '') vora_db()->exec($statement);
+    $sql = file_get_contents(__DIR__.'/../database/20261230_bachs_wallet_events.sql');
+    if ($sql === false) throw new RuntimeException('Bachs wallet event migration is missing.');
+    foreach (explode(';', $sql) as $statement) if (trim($statement) !== '') vora_db()->exec($statement);
 } catch (Throwable $error) {
     error_log('Could not prepare local payment tables: '.$error->getMessage());
     exit(1);

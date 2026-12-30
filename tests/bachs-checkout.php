@@ -10,6 +10,8 @@ $db = vora_db();
 $db->exec("CREATE TEMPORARY TABLE commerce_payments (id BIGINT PRIMARY KEY AUTO_INCREMENT, buyer_id BIGINT, checkout_key CHAR(36), payment_reference VARCHAR(100), transaction_reference VARCHAR(150) NULL, amount_minor BIGINT, amount_paid_minor BIGINT NULL, currency CHAR(3), environment VARCHAR(10), provider VARCHAR(20), status VARCHAR(20) DEFAULT 'initializing', provider_status VARCHAR(40) NULL, checkout_url VARCHAR(2048) NULL, initiation_started_at TIMESTAMP NULL DEFAULT NULL, paid_at TIMESTAMP NULL DEFAULT NULL)");
 $db->exec("CREATE TEMPORARY TABLE commerce_wallet_deposits (payment_id BIGINT PRIMARY KEY)");
 $db->exec("CREATE TEMPORARY TABLE commerce_wallet_entries (id BIGINT PRIMARY KEY AUTO_INCREMENT, account_id BIGINT, environment VARCHAR(10), currency CHAR(3), amount_minor BIGINT, payment_id BIGINT, entry_type VARCHAR(20), UNIQUE KEY (payment_id,entry_type))");
+$db->exec("CREATE TEMPORARY TABLE commerce_bachs_charges (environment VARCHAR(10),charge_id VARCHAR(150),payment_id BIGINT,PRIMARY KEY(environment,charge_id))");
+$db->exec("CREATE TEMPORARY TABLE commerce_bachs_risk_events (environment VARCHAR(10),event_id VARCHAR(150),charge_id VARCHAR(150),event_type VARCHAR(40),created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(environment,event_id))");
 $db->exec("CREATE TEMPORARY TABLE commerce_accounts (id BIGINT PRIMARY KEY)");
 $db->exec("INSERT INTO commerce_accounts VALUES (1)");
 $db->exec("CREATE TEMPORARY TABLE commerce_orders (id BIGINT PRIMARY KEY, buyer_id BIGINT, checkout_key CHAR(36), status VARCHAR(20))");
@@ -18,7 +20,7 @@ $db->exec('CREATE TEMPORARY TABLE commerce_products (id BIGINT PRIMARY KEY, stoc
 function check(bool $condition, string $message): void { if (!$condition) throw new RuntimeException('FAILED: '.$message); }
 function fixture(PDO $db, int $n): array {
     $reference = 'vora-'.str_repeat(dechex($n), 32);
-    $key = str_repeat((string)$n, 36);
+    $key = str_pad((string)$n, 36, '0', STR_PAD_LEFT);
     $insert = $db->prepare("INSERT INTO commerce_payments (buyer_id,checkout_key,payment_reference,amount_minor,currency,environment,provider) VALUES (1,?,?,15000,'NGN','sandbox','bachs')");
     $insert->execute([$key,$reference]);
     $db->prepare("INSERT INTO commerce_orders VALUES (?,1,?,'pending')")->execute([$n,$key]);
@@ -38,12 +40,13 @@ function createSession(PDO $db, array $payment): array {
     return $result;
 }
 function response(array $payment, string $state = 'completed', ?array $charge = ['status'=>'succeeded','amount'=>'1.00','currency'=>'USD']): callable {
+    if ($charge !== null && !isset($charge['id'])) $charge['id'] = 'ch_test'.$payment['id'];
     return static fn(array $settings, string $path, string $method, ?array $body, ?string $key): array => [
         'checkout_id'=>$payment['transaction_reference'], 'reference'=>$payment['payment_reference'], 'currency'=>'NGN', 'amount'=>'150.00',
         'status'=>$state, 'payment_status'=>$state === 'completed' ? 'succeeded' : 'requires_payment_method', 'charge'=>$charge,
     ];
 }
-function successEvent(array $payment): array { return ['type'=>'collection.succeeded','data'=>['checkout_id'=>$payment['transaction_reference'],'reference'=>$payment['payment_reference'],'status'=>'SUCCEEDED','amount'=>'1.00','currency'=>'USD']]; }
+function successEvent(array $payment): array { return ['type'=>'collection.succeeded','data'=>['checkout_id'=>$payment['transaction_reference'],'reference'=>$payment['payment_reference'],'charge_id'=>'ch_test'.$payment['id'],'status'=>'SUCCEEDED','amount'=>'1.00','currency'=>'USD']]; }
 $p = createSession($db, fixture($db, 1));
 $p = vora_bachs_reconcile($db, $p['payment_reference'], null, response($p));
 check($p['status'] === 'pending', 'polling alone cannot mark paid');
@@ -85,6 +88,12 @@ vora_bachs_initialize($db, $p, ['email'=>'sandbox@example.com','name'=>'Test'], 
 check(!$called, 'uncertain initialization is not repeated');
 // A wallet deposit is credited exactly once only after a signed, verified success.
 require_once __DIR__.'/../public/api/wallet-service.php';
+$requestKey = '36d10743-7320-4ac9-8177-21ef26ab8bcc';
+$created = vora_wallet_create_deposit($db, 1, 25000, $requestKey, 'sandbox');
+$retried = vora_wallet_create_deposit($db, 1, 25000, $requestKey, 'sandbox');
+check($created['payment_reference'] === $retried['payment_reference'], 'funding request retry uses the same payment');
+try { vora_wallet_create_deposit($db, 1, 26000, $requestKey, 'sandbox'); throw new RuntimeException('Changed funding amount accepted'); }
+catch (InvalidArgumentException $error) { check(!$db->inTransaction(), 'changed funding request rolls back'); }
 $p = fixture($db, 6);
 $db->prepare('DELETE FROM commerce_orders WHERE buyer_id=1 AND checkout_key=?')->execute([$p['checkout_key']]);
 $db->prepare('INSERT INTO commerce_wallet_deposits (payment_id) VALUES (?)')->execute([$p['id']]);
@@ -100,4 +109,68 @@ $p = vora_bachs_reconcile($db, $p['payment_reference'], null, response($p, 'comp
 check($p['status'] === 'review' && vora_wallet_balance($db, 1, 'sandbox') === 0, 'refunded deposit is removed from balance for review');
 $p = vora_bachs_reconcile($db, $p['payment_reference'], null, response($p, 'completed', ['status'=>'refunded']));
 check(vora_wallet_balance($db, 1, 'sandbox') === 0, 'duplicate refund review cannot double debit');
+
+// A signed refund or dispute places its original deposit in review exactly once.
+$p = fixture($db, 8);
+$db->prepare('DELETE FROM commerce_orders WHERE buyer_id=1 AND checkout_key=?')->execute([$p['checkout_key']]);
+$db->prepare('INSERT INTO commerce_wallet_deposits (payment_id) VALUES (?)')->execute([$p['id']]);
+$p = createSession($db, $p);
+$p = vora_bachs_reconcile($db, $p['payment_reference'], successEvent($p), response($p));
+check(vora_wallet_balance($db, 1, 'sandbox') === 15000, 'second deposit credited');
+$refund = ['id'=>'evt_refund8','type'=>'refund.paid','data'=>['charge_id'=>'ch_test'.$p['id'],'status'=>'success']];
+vora_bachs_record_wallet_risk($db, 'sandbox', $refund);
+vora_bachs_record_wallet_risk($db, 'sandbox', $refund);
+check(vora_payment_find($db, $p['payment_reference'])['status'] === 'review', 'refund event puts deposit in review');
+check(vora_wallet_balance($db, 1, 'sandbox') === 0, 'duplicate refund event reverses credit once');
+$p = vora_bachs_reconcile($db, $p['payment_reference'], successEvent($p), response($p));
+check($p['status'] === 'review' && vora_wallet_balance($db, 1, 'sandbox') === 0, 'late success cannot undo a refund review');
+
+// Remember risk events even when they arrive before the collection webhook.
+$p = fixture($db, 9);
+$db->prepare('DELETE FROM commerce_orders WHERE buyer_id=1 AND checkout_key=?')->execute([$p['checkout_key']]);
+$db->prepare('INSERT INTO commerce_wallet_deposits (payment_id) VALUES (?)')->execute([$p['id']]);
+$p = createSession($db, $p);
+$dispute = ['id'=>'evt_dispute9','type'=>'dispute.created','data'=>['charge_id'=>'ch_test'.$p['id'],'status'=>'needs_response']];
+vora_bachs_record_wallet_risk($db, 'sandbox', $dispute);
+$p = vora_bachs_reconcile($db, $p['payment_reference'], successEvent($p), response($p));
+check($p['status'] === 'review' && vora_wallet_balance($db, 1, 'sandbox') === 0, 'earlier dispute prevents a credit');
+
+$p = fixture($db, 10);
+$db->prepare('DELETE FROM commerce_orders WHERE buyer_id=1 AND checkout_key=?')->execute([$p['checkout_key']]);
+$db->prepare('INSERT INTO commerce_wallet_deposits (payment_id) VALUES (?)')->execute([$p['id']]);
+$p = createSession($db, $p);
+$badEvent = successEvent($p); $badEvent['data']['charge_id'] = 'ch_different';
+try { vora_bachs_reconcile($db, $p['payment_reference'], $badEvent, response($p)); throw new RuntimeException('Mismatch was accepted'); }
+catch (RuntimeException $error) { check($error->getMessage() === 'Bachs charge does not match the checkout.', 'charge mismatch rejected'); }
+check(vora_wallet_balance($db, 1, 'sandbox') === 0, 'charge mismatch does not credit wallet');
+
+$p = fixture($db, 11);
+$db->prepare('DELETE FROM commerce_orders WHERE buyer_id=1 AND checkout_key=?')->execute([$p['checkout_key']]);
+$db->prepare('INSERT INTO commerce_wallet_deposits (payment_id) VALUES (?)')->execute([$p['id']]);
+$p = createSession($db, $p);
+$p = vora_bachs_reconcile($db, $p['payment_reference'], successEvent($p), response($p));
+$db->prepare("INSERT INTO commerce_payments (buyer_id,checkout_key,payment_reference,amount_minor,currency,environment,provider) VALUES (1,?, ?,5000,'NGN','sandbox','wallet')")->execute([str_repeat('p',36),'vora-'.str_repeat('d',32)]);
+$purchaseId = (int)$db->lastInsertId();
+$db->beginTransaction();
+vora_wallet_pay($db, 1, 'sandbox', $purchaseId, 5000);
+$db->commit();
+check(vora_wallet_balance($db, 1, 'sandbox') === 10000, 'wallet purchase debits confirmed balance');
+$db->beginTransaction();
+try { vora_wallet_pay($db, 1, 'sandbox', $purchaseId, 5000); throw new RuntimeException('Duplicate purchase accepted'); }
+catch (RuntimeException $error) { check($error->getMessage() === 'Wallet payment could not be completed.', 'duplicate purchase rejected'); $db->rollBack(); }
+check(vora_wallet_balance($db, 1, 'sandbox') === 10000, 'duplicate purchase does not debit twice');
+$db->prepare("INSERT INTO commerce_payments (buyer_id,checkout_key,payment_reference,amount_minor,currency,environment,provider) VALUES (1,?, ?,12000,'NGN','sandbox','wallet')")->execute([str_repeat('q',36),'vora-'.str_repeat('e',32)]);
+$tooMuch = (int)$db->lastInsertId();
+$db->beginTransaction();
+try { vora_wallet_pay($db, 1, 'sandbox', $tooMuch, 12000); throw new RuntimeException('Overdraw accepted'); }
+catch (InvalidArgumentException $error) { $db->rollBack(); }
+check(vora_wallet_balance($db, 1, 'sandbox') === 10000, 'purchase cannot overdraw the wallet');
+$dispute = ['id'=>'evt_dispute11','type'=>'dispute.created','data'=>['charge_id'=>'ch_test'.$p['id'],'status'=>'needs_response']];
+vora_bachs_record_wallet_risk($db, 'sandbox', $dispute);
+check(vora_wallet_balance($db, 1, 'sandbox') === -5000, 'dispute after spending holds the original deposit');
+putenv('BACHS_ENABLED=true');
+putenv('BACHS_WALLET_ENABLED=true');
+check(vora_wallet_enabled(), 'configured wallet funding is available');
+putenv('BACHS_WALLET_ENABLED=false');
+check(!vora_wallet_enabled(), 'wallet funding can be disabled');
 echo "Bachs checkout state tests passed.\n";
