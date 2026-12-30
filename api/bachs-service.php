@@ -51,6 +51,12 @@ function vora_bachs_http(array $settings, string $path, string $method, ?array $
     if (!is_array($result)) throw new RuntimeException('Bachs returned an invalid response.');
     return $result;
 }
+function vora_bachs_replay_event(array $settings, string $eventId, ?callable $transport = null): array {
+    if (!preg_match('/^evt_[A-Za-z0-9_-]{1,145}$/D', $eventId)) throw new InvalidArgumentException('Enter a valid Bachs event ID.');
+    $result = ($transport ?? 'vora_bachs_http')($settings, '/v1/webhooks/replay', 'POST', ['event_id'=>$eventId], null);
+    if (($result['event_id'] ?? null) !== $eventId || !is_string($result['attempt_id'] ?? null) || !is_string($result['event_type'] ?? null)) throw new RuntimeException('Bachs did not confirm the webhook replay.');
+    return $result;
+}
 function vora_bachs_initialize(PDO $db, array $payment, array $user, ?callable $transport = null, ?string $redirectUrl = null): array {
     if ($payment['status'] !== 'initializing') return $payment;
     $settings = vora_bachs_settings($payment['environment']);
@@ -96,12 +102,20 @@ function vora_bachs_reconcile(PDO $db, string $reference, ?array $event = null, 
     $chargeStatus = strtolower((string)($session['charge']['status'] ?? ''));
     $sessionState = strtolower((string)($session['status'] ?? ''));
     $paymentState = strtolower((string)($session['payment_status'] ?? ''));
-    if ($valid && $eventType === 'collection.succeeded' && strtoupper((string)($eventData['status'] ?? '')) === 'SUCCEEDED' && $sessionState === 'completed' && in_array($paymentState, ['succeeded','paid'], true) && $chargeStatus === 'succeeded') {
+    $collectionSuccess = $eventType === 'collection.succeeded';
+    $checkoutSuccess = $eventType === 'checkout.completed';
+    if ($checkoutSuccess) {
+        // Completed setup/free checkouts do not represent a paid wallet deposit.
+        if (strtolower((string)($eventData['status'] ?? '')) !== 'completed' || ($eventData['mode'] ?? '') !== 'payment' || !in_array(strtolower((string)($eventData['payment_status'] ?? '')), ['paid','succeeded'], true)) return $payment;
+        $valid = $valid && ($eventData['currency'] ?? null) === $payment['currency'] && vora_payment_amount($eventData['amount'] ?? null) === (int)$payment['amount_minor'];
+    }
+    $successEvent = ($collectionSuccess && strtoupper((string)($eventData['status'] ?? '')) === 'SUCCEEDED') || $checkoutSuccess;
+    if ($valid && $successEvent && $sessionState === 'completed' && in_array($paymentState, ['succeeded','paid'], true) && $chargeStatus === 'succeeded') {
         $stmt = $db->prepare('SELECT payment_id FROM commerce_wallet_deposits WHERE payment_id=?');
         $stmt->execute([(int)$payment['id']]);
         if ($stmt->fetchColumn()) {
-            $eventCharge = $eventData['charge_id'] ?? null;
-            $sessionCharge = $session['charge']['id'] ?? null;
+            $eventCharge = $checkoutSuccess ? ($eventData['charge']['id'] ?? null) : ($eventData['charge_id'] ?? null);
+            $sessionCharge = $session['charge']['id'] ?? ($session['charge']['payment_id'] ?? null);
             if ($eventCharge !== null && $sessionCharge !== null && $eventCharge !== $sessionCharge) throw new RuntimeException('Bachs charge does not match the checkout.');
             $chargeId = $eventCharge ?? $sessionCharge;
             if (!is_string($chargeId)) throw new RuntimeException('Bachs wallet payment has no charge reference.');
@@ -109,12 +123,11 @@ function vora_bachs_reconcile(PDO $db, string $reference, ?array $event = null, 
             $payment = vora_payment_find($db, $reference);
         }
     }
-    if ($payment['status'] === 'review' && $eventType !== 'collection.succeeded') return $payment;
+    if ($payment['status'] === 'review' && !$successEvent) return $payment;
     if ($valid && $payment['status'] === 'paid' && !in_array($chargeStatus, ['refunded', 'partially_refunded', 'auto_refunded'], true)) return $payment;
     if (!$valid) $status = 'MISMATCH';
-    elseif ($eventType === 'collection.succeeded') {
-        $eventStatus = strtoupper((string)($eventData['status'] ?? ''));
-        if ($eventStatus !== 'SUCCEEDED') $status = 'OVERPAID';
+    elseif ($collectionSuccess || $checkoutSuccess) {
+        if (!$successEvent) $status = 'OVERPAID';
         elseif ($sessionState !== 'completed' || !in_array($paymentState, ['succeeded','paid'], true) || $chargeStatus !== 'succeeded') throw new RuntimeException('Bachs payment has not settled yet.');
         else { $status = 'PAID'; $amountPaid = intdiv((int)$payment['amount_minor'], 100).'.'.str_pad((string)((int)$payment['amount_minor'] % 100), 2, '0', STR_PAD_LEFT); }
     } elseif ($eventType === 'collection.underpaid' || in_array($chargeStatus, ['underpaid', 'overpaid', 'accepted'], true)) $status = 'PARTIALLY_PAID';
