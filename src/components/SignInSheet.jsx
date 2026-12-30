@@ -7,6 +7,13 @@ import './SignInSheet.css'
 const SignInContext = createContext(null)
 const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
+function focusSheet(sheet) {
+  if (!sheet) return
+  const touchDevice = window.matchMedia?.('(pointer: coarse)')?.matches
+  const target = touchDevice ? sheet : (sheet.querySelector('input') || sheet)
+  target.focus({ preventScroll: true })
+}
+
 export function SignInLink({ className = '' }) {
   const open = useContext(SignInContext)
   return <button type="button" className={`signin-sheet-link ${className}`} onClick={open}>Sign in</button>
@@ -38,7 +45,7 @@ function SignInSheet({ onClose, onSuccess }) {
     const previousFocus = document.activeElement
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
-    dialog.current?.querySelector('input')?.focus()
+    focusSheet(dialog.current)
     const onKeyDown = event => {
       if (event.key === 'Escape') { event.preventDefault(); closeRef.current(); return }
       if (event.key !== 'Tab' || !dialog.current) return
@@ -51,7 +58,7 @@ function SignInSheet({ onClose, onSuccess }) {
     document.addEventListener('keydown', onKeyDown)
     return () => { request.current?.abort(); document.removeEventListener('keydown', onKeyDown); document.body.style.overflow = previousOverflow; if (previousFocus?.isConnected) previousFocus.focus() }
   }, [])
-  useEffect(() => { dialog.current?.querySelector('input')?.focus() }, [mode])
+  useEffect(() => { focusSheet(dialog.current) }, [mode])
   async function submit(event) {
     event.preventDefault()
     if (busy) return

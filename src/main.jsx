@@ -5,4 +5,5 @@ import App from './App'
 import './index.css'
 import './marketplace.css'
 import './account.css'
+import './mobile-inputs.css'
 ReactDOM.createRoot(document.getElementById('root')).render(<React.StrictMode><BrowserRouter><App /></BrowserRouter></React.StrictMode>)

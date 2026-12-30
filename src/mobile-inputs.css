@@ -1,0 +1,11 @@
+/* iOS Safari zooms when an editable control's text is smaller than 16px. */
+@media (max-width: 1024px), (pointer: coarse) {
+  :where(
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]),
+    select,
+    textarea,
+    [contenteditable="true"]
+  ) {
+    font-size: max(1rem, 16px) !important;
+  }
+}
