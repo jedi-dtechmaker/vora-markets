@@ -1,8 +1,13 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/mail.php';
+require_once __DIR__.'/gateway-config.php';
 
 function vora_monnify_value(string $environment, string $configKey, string $default = ''): string {
+    if (str_starts_with($configKey, 'bachs_') || str_starts_with($configKey, 'monnify_')) {
+        $gatewayConfig = vora_gateway_config();
+        if (array_key_exists($configKey, $gatewayConfig)) return (string)$gatewayConfig[$configKey];
+    }
     $value = getenv($environment);
     return (string)($value !== false && $value !== '' ? $value : (vora_config()[$configKey] ?? $default));
 }
