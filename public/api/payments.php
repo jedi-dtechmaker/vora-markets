@@ -22,7 +22,7 @@ if (($_GET['event'] ?? '') === 'bachs_webhook') {
             vora_bachs_record_wallet_risk(vora_db(), $modes[0], $event);
             vora_json(200, ['ok'=>true]);
         }
-        if (!in_array($event['type'] ?? '', ['collection.succeeded','collection.failed','collection.underpaid','checkout.expired'], true)) vora_json(200, ['ok'=>true]);
+        if (!in_array($event['type'] ?? '', ['checkout.completed','collection.succeeded','collection.failed','collection.underpaid','checkout.expired'], true)) vora_json(200, ['ok'=>true]);
         $reference = $event['data']['reference'] ?? null;
         $checkout = $event['data']['checkout_id'] ?? null;
         $payment = is_string($reference) && preg_match('/^vora-[a-f0-9]{32}$/D', $reference) ? vora_payment_find(vora_db(), $reference) : null;

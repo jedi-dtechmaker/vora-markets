@@ -13,7 +13,7 @@ $db->exec("CREATE TEMPORARY TABLE commerce_wallet_entries (id BIGINT PRIMARY KEY
 $db->exec("CREATE TEMPORARY TABLE commerce_bachs_charges (environment VARCHAR(10),charge_id VARCHAR(150),payment_id BIGINT,PRIMARY KEY(environment,charge_id))");
 $db->exec("CREATE TEMPORARY TABLE commerce_bachs_risk_events (environment VARCHAR(10),event_id VARCHAR(150),charge_id VARCHAR(150),event_type VARCHAR(40),created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(environment,event_id))");
 $db->exec("CREATE TEMPORARY TABLE commerce_accounts (id BIGINT PRIMARY KEY)");
-$db->exec("INSERT INTO commerce_accounts VALUES (1)");
+$db->exec("INSERT INTO commerce_accounts VALUES (1),(2)");
 $db->exec("CREATE TEMPORARY TABLE commerce_orders (id BIGINT PRIMARY KEY, buyer_id BIGINT, checkout_key CHAR(36), status VARCHAR(20))");
 $db->exec('CREATE TEMPORARY TABLE commerce_order_items (order_id BIGINT, product_id BIGINT, quantity INT)');
 $db->exec('CREATE TEMPORARY TABLE commerce_products (id BIGINT PRIMARY KEY, stock_quantity INT)');
@@ -168,6 +168,60 @@ check(vora_wallet_balance($db, 1, 'sandbox') === 10000, 'purchase cannot overdra
 $dispute = ['id'=>'evt_dispute11','type'=>'dispute.created','data'=>['charge_id'=>'ch_test'.$p['id'],'status'=>'needs_response']];
 vora_bachs_record_wallet_risk($db, 'sandbox', $dispute);
 check(vora_wallet_balance($db, 1, 'sandbox') === -5000, 'dispute after spending holds the original deposit');
+
+// checkout.completed reports "paid" and charge.id, while the API can return
+// "succeeded" and charge.payment_id. These are the real Bachs response shapes.
+$checkoutPayment = vora_wallet_create_deposit($db, 2, 10000, '47e21854-8431-4bda-9288-32fa37bc9cdd', 'sandbox');
+$checkoutPayment = vora_bachs_initialize($db, $checkoutPayment, ['email'=>'sandbox@example.com','name'=>'Test'], static fn() => [
+    'checkout_id'=>'chk_completed_test', 'checkout_url'=>'https://sandbox-checkout.bachs.io/c/example',
+    'amount'=>'100.00', 'currency'=>'NGN',
+]);
+$checkoutEvent = ['type'=>'checkout.completed','data'=>[
+    'checkout_id'=>'chk_completed_test', 'reference'=>$checkoutPayment['payment_reference'],
+    'status'=>'completed', 'mode'=>'payment', 'payment_status'=>'paid',
+    'amount'=>'100.00', 'currency'=>'NGN', 'charge'=>['id'=>'ch_completed_test','status'=>'succeeded'],
+]];
+$verified = static fn() => [
+    'checkout_id'=>'chk_completed_test', 'reference'=>$checkoutPayment['payment_reference'],
+    'status'=>'completed', 'payment_status'=>'succeeded', 'amount'=>'100.00', 'currency'=>'NGN',
+    'charge'=>['payment_id'=>'ch_completed_test','status'=>'succeeded'],
+];
+$mismatch = $checkoutEvent;
+$mismatch['data']['charge']['id'] = 'ch_wrong';
+try { vora_bachs_reconcile($db, $checkoutPayment['payment_reference'], $mismatch, $verified); throw new RuntimeException('Mismatched charge accepted'); }
+catch (RuntimeException $error) { check($error->getMessage() === 'Bachs charge does not match the checkout.', 'checkout charge mismatch rejected'); }
+check(vora_wallet_balance($db, 2, 'sandbox') === 0, 'mismatched charge does not fund wallet');
+$notPaid = $checkoutEvent;
+$notPaid['data']['payment_status'] = 'no_payment_required';
+vora_bachs_reconcile($db, $checkoutPayment['payment_reference'], $notPaid, $verified);
+check(vora_wallet_balance($db, 2, 'sandbox') === 0, 'completed checkout without payment is not credited');
+$checkoutPayment = vora_bachs_reconcile($db, $checkoutPayment['payment_reference'], $checkoutEvent, $verified);
+check($checkoutPayment['status'] === 'paid' && vora_wallet_balance($db, 2, 'sandbox') === 10000, 'checkout paid event and succeeded API response credit wallet');
+vora_bachs_reconcile($db, $checkoutPayment['payment_reference'], $checkoutEvent, $verified);
+$collection = ['type'=>'collection.succeeded','data'=>['checkout_id'=>'chk_completed_test','reference'=>$checkoutPayment['payment_reference'],'charge_id'=>'ch_completed_test','status'=>'SUCCEEDED']];
+vora_bachs_reconcile($db, $checkoutPayment['payment_reference'], $collection, $verified);
+check(vora_wallet_balance($db, 2, 'sandbox') === 10000, 'duplicate checkout and collection events cannot double credit');
+
+$wrongAmountPayment = vora_wallet_create_deposit($db, 2, 10000, '58f32965-9542-4ceb-a399-43fb48cdaeee', 'sandbox');
+$wrongAmountPayment = vora_bachs_initialize($db, $wrongAmountPayment, ['email'=>'sandbox@example.com','name'=>'Test'], static fn() => [
+    'checkout_id'=>'chk_wrong_amount', 'checkout_url'=>'https://sandbox-checkout.bachs.io/c/example', 'amount'=>'100.00', 'currency'=>'NGN',
+]);
+$wrongAmountEvent = $checkoutEvent;
+$wrongAmountEvent['data']['checkout_id'] = 'chk_wrong_amount';
+$wrongAmountEvent['data']['reference'] = $wrongAmountPayment['payment_reference'];
+$wrongAmountEvent['data']['amount'] = '101.00';
+$wrongAmountApi = static fn() => [
+    'checkout_id'=>'chk_wrong_amount', 'reference'=>$wrongAmountPayment['payment_reference'],
+    'status'=>'completed', 'payment_status'=>'succeeded', 'amount'=>'100.00', 'currency'=>'NGN',
+    'charge'=>['payment_id'=>'ch_completed_test','status'=>'succeeded'],
+];
+$wrongAmountPayment = vora_bachs_reconcile($db, $wrongAmountPayment['payment_reference'], $wrongAmountEvent, $wrongAmountApi);
+check($wrongAmountPayment['status'] === 'review' && vora_wallet_balance($db, 2, 'sandbox') === 10000, 'mismatched checkout amount is held for review');
+$replay = vora_bachs_replay_event(vora_bachs_settings('sandbox'), 'evt_test_replay', static function (array $settings, string $path, string $method, ?array $body): array {
+    check($settings['mode'] === 'sandbox' && $path === '/v1/webhooks/replay' && $method === 'POST' && $body === ['event_id'=>'evt_test_replay'], 'replay requests the exact event');
+    return ['event_id'=>'evt_test_replay', 'attempt_id'=>'wha_test', 'event_type'=>'checkout.completed'];
+});
+check($replay['event_type'] === 'checkout.completed', 'replay confirmation is returned');
 putenv('BACHS_ENABLED=true');
 putenv('BACHS_WALLET_ENABLED=true');
 check(vora_wallet_enabled(), 'configured wallet funding is available');
