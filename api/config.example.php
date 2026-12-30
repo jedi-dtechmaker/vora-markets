@@ -19,4 +19,11 @@ return [
   'monnify_api_key' => getenv('MONNIFY_API_KEY') ?: '',
   'monnify_secret_key' => getenv('MONNIFY_SECRET_KEY') ?: '',
   'monnify_contract_code' => getenv('MONNIFY_CONTRACT_CODE') ?: '',
+  'bachs_wallet_enabled' => getenv('BACHS_WALLET_ENABLED') ?: 'false',
+  'bachs_enabled' => getenv('BACHS_ENABLED') ?: 'false',
+  'bachs_mode' => getenv('BACHS_MODE') ?: 'sandbox',
+  'bachs_sandbox_api_key' => getenv('BACHS_SANDBOX_API_KEY') ?: '',
+  'bachs_sandbox_webhook_secret' => getenv('BACHS_SANDBOX_WEBHOOK_SECRET') ?: '',
+  'bachs_live_api_key' => getenv('BACHS_LIVE_API_KEY') ?: '',
+  'bachs_live_webhook_secret' => getenv('BACHS_LIVE_WEBHOOK_SECRET') ?: '',
 ];

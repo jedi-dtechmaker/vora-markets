@@ -96,7 +96,7 @@ function vora_monnify_initialize(PDO $db, array $payment, array $user, ?callable
     $stmt->execute([$url,$transaction,(int)$payment['id'],$transaction]);
     return vora_payment_find($db, $payment['payment_reference'], (int)$payment['buyer_id']);
 }
-function vora_payment_apply_verification(PDO $db, string $reference, array $result): array {
+function vora_payment_apply_verification(PDO $db, string $reference, array $result, bool $preserveReview = false): array {
     $db->beginTransaction();
     try {
         $stmt = $db->prepare('SELECT * FROM commerce_payments WHERE payment_reference=? FOR UPDATE');
@@ -106,6 +106,9 @@ function vora_payment_apply_verification(PDO $db, string $reference, array $resu
         $stmt = $db->prepare('SELECT id,status FROM commerce_orders WHERE buyer_id=? AND checkout_key=? ORDER BY id FOR UPDATE');
         $stmt->execute([(int)$payment['buyer_id'],$payment['checkout_key']]);
         $orders = $stmt->fetchAll();
+        $stmt = $db->prepare('SELECT payment_id FROM commerce_wallet_deposits WHERE payment_id=?');
+        $stmt->execute([(int)$payment['id']]);
+        $walletDeposit = (bool)$stmt->fetchColumn();
         $providerStatus = strtoupper(is_string($result['paymentStatus'] ?? null) ? $result['paymentStatus'] : '');
         if (!preg_match('/^[A-Z_]{1,40}$/D', $providerStatus)) $providerStatus = 'UNKNOWN';
         $amount = vora_payment_amount($result['amount'] ?? null);
@@ -116,12 +119,13 @@ function vora_payment_apply_verification(PDO $db, string $reference, array $resu
             && (!array_key_exists('amount', $result) || $amount === (int)$payment['amount_minor'])
             && is_string($transaction) && $transaction !== '' && strlen($transaction) <= 150
             && ($payment['transaction_reference'] === null || $payment['transaction_reference'] === $transaction)
-            && count($orders) > 0;
+            && (count($orders) > 0 || $walletDeposit);
         $status = $payment['status'];
         if (!$valid) $status = 'review';
+        elseif ($preserveReview && $payment['status'] === 'review') $status = 'review';
         elseif ($providerStatus === 'PAID') {
             $cancelled = array_filter($orders, static fn(array $order): bool => $order['status'] === 'cancelled');
-            $status = $amountPaid !== null && $amountPaid >= (int)$payment['amount_minor'] && !$cancelled ? 'paid' : 'review';
+            $status = $amountPaid !== null && $amountPaid >= (int)$payment['amount_minor'] && !$cancelled && (!$walletDeposit || $payment['status'] !== 'failed') ? 'paid' : 'review';
         } elseif ($payment['status'] === 'paid') {
             if (in_array($providerStatus, ['REVERSED','REFUNDED'], true)) $status = 'review';
         } elseif (in_array($providerStatus, ['FAILED','EXPIRED'], true) && $amountPaid === 0) {
@@ -144,6 +148,14 @@ function vora_payment_apply_verification(PDO $db, string $reference, array $resu
         else $status = 'review';
         $stmt = $db->prepare('UPDATE commerce_payments SET status=?,provider_status=?,amount_paid_minor=?,transaction_reference=COALESCE(transaction_reference,?),paid_at=CASE WHEN ?=\'paid\' THEN COALESCE(paid_at,CURRENT_TIMESTAMP) ELSE paid_at END WHERE id=?');
         $stmt->execute([$status,$providerStatus,$amountPaid,is_string($transaction) && strlen($transaction) <= 150 ? $transaction : null,$status,(int)$payment['id']]);
+        if ($walletDeposit && (($status === 'paid' && $payment['status'] !== 'paid') || ($status === 'review' && $payment['status'] === 'paid'))) {
+            // Serialize balance changes with wallet purchases, and record each transition once.
+            $lock = $db->prepare('SELECT id FROM commerce_accounts WHERE id=? FOR UPDATE');
+            $lock->execute([(int)$payment['buyer_id']]);
+            if (!$lock->fetchColumn()) throw new RuntimeException('Wallet account missing.');
+            $entry = $db->prepare('INSERT INTO commerce_wallet_entries (account_id,environment,currency,amount_minor,payment_id,entry_type) VALUES (?,?,?,?,?,?)');
+            $entry->execute([(int)$payment['buyer_id'],$payment['environment'],$payment['currency'],$status === 'paid' ? (int)$payment['amount_minor'] : -(int)$payment['amount_minor'],(int)$payment['id'],$status === 'paid' ? 'deposit' : 'deposit_review']);
+        }
         $db->commit();
         return vora_payment_find($db, $reference);
     } catch (Throwable $error) {
