@@ -49,3 +49,12 @@ export async function verifyPayment(reference) {
   if (!response.ok) throw new Error(result.error || 'Payment verification is temporarily unavailable.')
   return result
 }
+
+export function getWallet(signal) { return readJson('/api/payments?action=wallet', signal) }
+
+export async function fundWallet(amount, checkoutKey) {
+  const response = await fetch('/api/payments?action=wallet', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ amount, checkout_key: checkoutKey }) })
+  const result = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(result.error || 'Unable to start wallet funding.')
+  return result
+}

@@ -6,7 +6,7 @@ require __DIR__.'/../public/api/monnify-service.php';
 try {
     $settings = vora_monnify_settings();
     $db = vora_db();
-    $stmt = $db->prepare("SELECT id,payment_reference FROM commerce_payments WHERE environment=? AND (status IN ('initializing','pending','review') OR (status='failed' AND created_at >= DATE_SUB(NOW(), INTERVAL 2 DAY))) AND updated_at < DATE_SUB(NOW(), INTERVAL 5 MINUTE) ORDER BY updated_at,id LIMIT 25");
+    $stmt = $db->prepare("SELECT id,payment_reference FROM commerce_payments WHERE provider='monnify' AND environment=? AND (status IN ('initializing','pending','review') OR (status='failed' AND created_at >= DATE_SUB(NOW(), INTERVAL 2 DAY))) AND updated_at < DATE_SUB(NOW(), INTERVAL 5 MINUTE) ORDER BY updated_at,id LIMIT 25");
     $stmt->execute([$settings['mode']]);
     $failed = false;
     foreach ($stmt->fetchAll() as $payment) {

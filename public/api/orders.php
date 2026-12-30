@@ -2,16 +2,17 @@
 declare(strict_types=1);
 require __DIR__.'/auth.php';
 require __DIR__.'/order-service.php';
-require __DIR__.'/monnify-service.php';
+require_once __DIR__.'/bachs-service.php';
+require_once __DIR__.'/wallet-service.php';
 vora_require_public_access();
 session_set_cookie_params(['httponly'=>true, 'secure'=>!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off', 'samesite'=>'Lax', 'path'=>'/']);
 session_start();
 
 function vora_checkout_response(PDO $db, array $user, array $orderIds, ?array $payment, bool $enabled, int $status, ?string $accessToken): never {
     if ($payment && $enabled && $payment['status'] === 'initializing') {
-        try { $payment = vora_monnify_initialize($db, $payment, $user, null, $accessToken); }
+        try { $payment = ($payment['provider'] ?? 'monnify') === 'bachs' ? vora_bachs_initialize($db, $payment, $user) : vora_monnify_initialize($db, $payment, $user, null, $accessToken); }
         catch (Throwable $error) {
-            error_log('Vora Monnify initialization: '.$error->getMessage());
+            error_log('Vora payment initialization: '.$error->getMessage());
             $payment = vora_payment_find($db, $payment['payment_reference'], (int)$user['id']);
             if (!$payment) throw new RuntimeException('Payment record is unavailable.');
         }
@@ -53,7 +54,7 @@ try {
         $addresses = $stmt->fetchAll();
         $stmt = $db->prepare('SELECT d.*,a.full_name AS buyer_name,s.name AS store_name FROM commerce_disputes d JOIN commerce_accounts a ON a.id=d.buyer_id JOIN commerce_stores s ON s.id=d.store_id WHERE d.buyer_id=? ORDER BY d.id DESC LIMIT 200');
         $stmt->execute([$accountId]);
-        vora_json(200, ['addresses'=>$addresses, 'orders'=>vora_order_list($db, 'o.buyer_id=?', [$accountId]), 'disputes'=>$stmt->fetchAll(), 'payment_method'=>vora_monnify_enabled() ? 'monnify' : 'offline']);
+        vora_json(200, ['addresses'=>$addresses, 'orders'=>vora_order_list($db, 'o.buyer_id=?', [$accountId]), 'disputes'=>$stmt->fetchAll(), 'payment_method'=>vora_bachs_enabled() ? 'bachs' : (vora_monnify_enabled() ? 'monnify' : 'offline'), 'wallet_enabled'=>vora_wallet_enabled()]);
     }
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') { header('Allow: GET, POST'); vora_json(405, ['error'=>'Method not allowed.']); }
     if (stripos($_SERVER['CONTENT_TYPE'] ?? '', 'application/json') !== 0) vora_json(415, ['error'=>'JSON required.']);
@@ -86,10 +87,18 @@ try {
         $addressId = (int)($input['address_id'] ?? 0);
         $code = strtoupper(vora_text($input['discount_code'] ?? '', 32));
         if (!preg_match('/^[a-f0-9-]{36}$/D', $key) || !is_array($cart) || count($cart) < 1 || count($cart) > 50) throw new InvalidArgumentException('Your bag is invalid. Please refresh and try again.');
-        $monnify = vora_monnify_enabled();
+        $useWallet = ($input['payment_method'] ?? '') === 'wallet';
+        if ($useWallet && !vora_wallet_enabled()) throw new InvalidArgumentException('Wallet payments are not available.');
+        $provider = $useWallet ? 'wallet' : (vora_bachs_enabled() ? 'bachs' : (vora_monnify_enabled() ? 'monnify' : 'offline'));
+        $onlinePayment = $provider !== 'offline';
         $paymentSettings = null;
         $accessToken = null;
-        if ($monnify) {
+        if ($provider === 'wallet') {
+            $paymentSettings = ['mode'=>vora_bachs_mode()];
+        } elseif ($provider === 'bachs') {
+            $paymentSettings = vora_bachs_settings();
+            vora_bachs_redirect_url();
+        } elseif ($provider === 'monnify') {
             $paymentSettings = vora_monnify_settings();
             vora_monnify_redirect_url($paymentSettings);
             $accessToken = vora_monnify_auth($paymentSettings);
@@ -104,7 +113,7 @@ try {
             $stmt->execute([$accountId,$key]);
             $existingPayment = $stmt->fetch() ?: null;
             $db->commit();
-            vora_checkout_response($db, $user, $existing, $existingPayment, $monnify, 200, $accessToken);
+            vora_checkout_response($db, $user, $existing, $existingPayment, $onlinePayment, 200, $accessToken);
         }
         $stmt = $db->prepare('SELECT * FROM commerce_addresses WHERE id=? AND account_id=?');
         $stmt->execute([$addressId, $accountId]);
@@ -125,13 +134,17 @@ try {
             $product = $productStmt->fetch();
             if (!$product || $product['status'] !== 'published' || $product['store_status'] !== 'active' || (int)$product['stock_quantity'] < $item['quantity']) throw new InvalidArgumentException('A product is no longer available in the requested quantity. Please update your bag.');
             if ((int)$item['price'] !== (int)$product['price_minor'] || $item['currency'] !== $product['currency']) throw new InvalidArgumentException('A product price has changed. Remove it from your bag and add it again to see the current price.');
-            if ($monnify && $product['currency'] !== 'NGN') throw new InvalidArgumentException('Monnify checkout currently supports NGN items only.');
-            if ($monnify && (int)$product['price_minor'] > intdiv(9999999999999, $item['quantity'])) throw new InvalidArgumentException('The order amount is too large for checkout.');
+            if ($provider === 'wallet' && $product['currency'] !== 'NGN') throw new InvalidArgumentException('Wallet payments support NGN items only.');
+            if ($provider === 'monnify' && $product['currency'] !== 'NGN') throw new InvalidArgumentException('Monnify checkout currently supports NGN items only.');
+            if ($provider === 'bachs' && !in_array($product['currency'], ['NGN','USD','GBP','EUR','CAD','AUD','GHS','KES','TZS','MWK','ZMW'], true)) throw new InvalidArgumentException('An item uses a currency that is not available for online checkout.');
+            if ($provider === 'bachs' && isset($checkoutCurrency) && $checkoutCurrency !== $product['currency']) throw new InvalidArgumentException('Please check out items in different currencies separately.');
+            $checkoutCurrency = $product['currency'];
+            if ($onlinePayment && (int)$product['price_minor'] > intdiv(9999999999999, $item['quantity'])) throw new InvalidArgumentException('The order amount is too large for checkout.');
             $groupKey = $product['store_id'].'-'.$product['currency'];
             $groups[$groupKey]['store_id'] = (int)$product['store_id'];
             $groups[$groupKey]['currency'] = $product['currency'];
             $groups[$groupKey]['subtotal'] = ($groups[$groupKey]['subtotal'] ?? 0) + (int)$product['price_minor'] * $item['quantity'];
-            if ($monnify && $groups[$groupKey]['subtotal'] > 9999999999999) throw new InvalidArgumentException('The order amount is too large for checkout.');
+            if ($onlinePayment && $groups[$groupKey]['subtotal'] > 9999999999999) throw new InvalidArgumentException('The order amount is too large for checkout.');
             $groups[$groupKey]['items'][] = ['product'=>$product, 'quantity'=>$item['quantity']];
         }
         $discountStmt = $db->prepare('SELECT percent_off FROM commerce_discounts WHERE store_id=? AND code=? AND active=1');
@@ -161,17 +174,25 @@ try {
             }
         }
         $payment = null;
-        if ($monnify) {
+        if ($onlinePayment) {
             $amount = 0;
             foreach ($groups as $group) $amount += $group['subtotal'] - $group['discount'];
-            if ($amount <= 0 || $amount > 9999999999999) throw new InvalidArgumentException('Monnify checkout requires a positive NGN total within the supported limit.');
+            if ($amount <= 0 || $amount > 9999999999999) throw new InvalidArgumentException('Checkout requires a positive total within the supported limit.');
             $reference = 'vora-'.bin2hex(random_bytes(16));
-            $stmt = $db->prepare('INSERT INTO commerce_payments (buyer_id,checkout_key,payment_reference,amount_minor,currency,environment) VALUES (?,?,?,?,?,?)');
-            $stmt->execute([$accountId,$key,$reference,$amount,'NGN',$paymentSettings['mode']]);
+            if ($provider === 'wallet' && vora_wallet_balance($db, $accountId, $paymentSettings['mode']) < $amount) throw new InvalidArgumentException('Your wallet balance is too low for this order.');
+            $stmt = $db->prepare('INSERT INTO commerce_payments (buyer_id,checkout_key,payment_reference,amount_minor,currency,environment,provider) VALUES (?,?,?,?,?,?,?)');
+            $stmt->execute([$accountId,$key,$reference,$amount,$checkoutCurrency,$paymentSettings['mode'],$provider]);
+            $paymentId = (int)$db->lastInsertId();
+            if ($provider === 'wallet') {
+                $stmt = $db->prepare("UPDATE commerce_payments SET status='paid',provider_status='PAID',amount_paid_minor=?,paid_at=CURRENT_TIMESTAMP WHERE id=?");
+                $stmt->execute([$amount,$paymentId]);
+                $stmt = $db->prepare("INSERT INTO commerce_wallet_entries (account_id,environment,currency,amount_minor,payment_id,entry_type) VALUES (?,?,'NGN',?,?,'purchase')");
+                $stmt->execute([$accountId,$paymentSettings['mode'],-$amount,$paymentId]);
+            }
             $payment = vora_payment_find($db, $reference, $accountId);
         }
         $db->commit();
-        vora_checkout_response($db, $user, $orderIds, $payment, $monnify, 201, $accessToken);
+        vora_checkout_response($db, $user, $orderIds, $payment, $onlinePayment, 201, $accessToken);
     }
     if ($action === 'update_order') {
         $status = vora_text($input['status'] ?? '', 20);

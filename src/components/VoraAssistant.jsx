@@ -53,10 +53,10 @@ function replyFor(text, role, cartCount, savedCount) {
     return { text: 'You can contact the VoraMarket team by email. They can help with questions beyond my quick replies.', action: { label: 'Email support', to: 'mailto:hello@voramarket.com' } }
   }
   if (role === 'buyer' && /\b(wallet|balance|fund|deposit|withdraw|transaction|transactions)\b/.test(query)) {
-    return { text: 'Your Vora wallet is coming soon. Naira funding and wallet payments are not available yet, and crypto is inactive.', action: { label: 'View wallet', to: '/wallet' } }
+    return { text: 'Your Vora wallet is coming soon. Wallet funding and wallet payments, including crypto balances, are not available yet.', action: { label: 'View wallet', to: '/wallet' } }
   }
   if (/\b(pay|payment|payments|checkout|naira|ngn|crypto|cryptocurrency|usdt|sol|solana)\b/.test(query)) {
-    return { text: 'Checkout shows your available payment method. When enabled, Monnify handles secure online payments; delivery is arranged with the seller.' }
+    return { text: 'Checkout shows your available payment method. Delivery is arranged with the seller.' }
   }
   if (role === 'seller' && /\b(product|products|listing|listings|stock|inventory|add|sell)\b/.test(query)) {
     return { text: 'Open your seller workspace to add products, update listings, and manage stock. Create your store first if you haven’t set one up yet.', action: { label: 'Manage products', to: '/seller#vendor-products' } }

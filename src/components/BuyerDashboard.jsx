@@ -1,11 +1,25 @@
-import { ArrowRight, Heart, LayoutDashboard, LifeBuoy, MapPin, Package, ShoppingBag, ShoppingCart, Star, UserRound, Wallet } from 'lucide-react'
+import { useState } from 'react'
+import { ArrowRight, ChevronRight, Heart, LifeBuoy, LogOut, MapPin, Package, ShoppingBag, Star, Store, UserRound } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { useCart } from '../contexts/CartContext'
-import { useSaved } from '../contexts/SavedContext'
+import AccountWallet from './AccountWallet'
 import './Workspace.css'
+import './Profile.css'
 
 export default function BuyerDashboard({ user, onSignOut, busy, error }) {
-  const { count: bagCount } = useCart()
-  const { count: savedCount } = useSaved()
-  return <main className="workspace-page section-shell"><div className="workspace-shell"><aside className="workspace-sidebar"><div className="workspace-sidebar-top"><Link className="workspace-brand" to="/">Vora<span>Market</span></Link></div><span className="workspace-sidebar-label">MY ACCOUNT</span><nav id="buyer-workspace-menu" aria-label="Buyer account"><a className="active" href="#buyer-overview"><LayoutDashboard size={18}/> Overview</a><Link to="/wallet"><Wallet size={18}/> Wallet</Link><Link to="/saved"><Heart size={18}/> Saved products</Link><Link to="/cart"><ShoppingCart size={18}/> Shopping bag</Link><Link to="/marketplace"><ShoppingBag size={18}/> Explore marketplace</Link><Link to="/account/orders"><Package size={18}/> Orders</Link><Link to="/account/addresses"><MapPin size={18}/> Addresses</Link><Link to="/account/reviews"><Star size={18}/> Reviews</Link><a href="mailto:hello@voramarket.com"><LifeBuoy size={18}/> Support</a></nav><div className="workspace-sidebar-account"><UserRound size={18}/><span><strong>{user.name}</strong><small>Buyer</small></span></div></aside><div className="workspace-main" id="buyer-overview"><div className="workspace-top"><span>MY ACCOUNT</span><Link to="/marketplace">Continue shopping</Link></div><div className="workspace-title"><div><h1>Hello, {user.name}<span>.</span></h1><p>Here’s your VoraMarket account.</p></div><button id="sign-out" type="button" className="workspace-outline" onClick={onSignOut} disabled={busy}>{busy ? 'Signing out…' : 'Sign out'}</button></div>{error && <p className="account-error" role="alert">{error}</p>}<div className="workspace-metrics"><Link className="workspace-metric" to="/saved"><Heart size={22}/><strong>{savedCount}</strong><span>Saved products</span></Link><Link className="workspace-metric" to="/cart"><ShoppingCart size={22}/><strong>{bagCount}</strong><span>Items in your bag</span></Link><div className="workspace-metric"><UserRound size={22}/><strong>Buyer</strong><span>Account type</span></div></div><div className="workspace-grid"><section className="workspace-panel"><div className="workspace-panel-title"><h2>Your shopping</h2><Link to="/marketplace">Explore <ArrowRight size={14} aria-hidden="true"/></Link></div><p>Pick up where you left off, or discover something new from independent stores.</p><div className="workspace-quick"><Link to="/saved"><Heart size={20}/> Saved products</Link><Link to="/cart"><ShoppingBag size={20}/> View shopping bag</Link></div></section><section className="workspace-panel"><h2>Account details</h2><p>{user.email}</p><Link className="buyer-wallet-link" to="/wallet"><span className="buyer-wallet-link-icon"><Wallet size={20}/></span><span><strong>Vora wallet</strong><small>View your wallet</small></span><ArrowRight size={17}/></Link></section></div><section className="workspace-panel workspace-coming"><Package size={22}/><div><h2>Orders and tracking</h2><p>Follow your orders and review delivered products.</p><Link className="market-text-link" to="/account/orders">View your orders <ArrowRight size={14}/></Link></div></section></div></div></main>
+  const [tab, setTab] = useState('account')
+  return <main className="profile-page section-shell"><div className="profile-shell">
+    <header className="profile-header"><div className="profile-avatar"><UserRound size={23}/></div><div><span>YOUR ACCOUNT</span><h1>Hello, {user.name}<b>.</b></h1><p>{user.email}</p></div></header>
+    {error && <p className="profile-wallet-error" role="alert">{error}</p>}
+    <AccountWallet onTabChange={setTab}/>
+    {tab === 'account' && <section className="profile-links"><h2>Account</h2>
+      {user.role === 'seller' && <Link to="/seller"><Store size={19}/><span>Seller dashboard</span><ChevronRight size={17}/></Link>}
+      <Link to="/account/orders"><Package size={19}/><span>My orders</span><ChevronRight size={17}/></Link>
+      <Link to="/account/addresses"><MapPin size={19}/><span>Delivery addresses</span><ChevronRight size={17}/></Link>
+      <Link to="/saved"><Heart size={19}/><span>Saved products</span><ChevronRight size={17}/></Link>
+      <Link to="/account/reviews"><Star size={19}/><span>My reviews</span><ChevronRight size={17}/></Link>
+      <Link to="/marketplace"><ShoppingBag size={19}/><span>Continue shopping</span><ArrowRight size={17}/></Link>
+      <a href="mailto:hello@voramarket.com"><LifeBuoy size={19}/><span>Help and support</span><ChevronRight size={17}/></a>
+      <button id="sign-out" type="button" onClick={onSignOut} disabled={busy}><LogOut size={19}/><span>{busy ? 'Signing out…' : 'Sign out'}</span><ChevronRight size={17}/></button>
+    </section>}
+  </div></main>
 }

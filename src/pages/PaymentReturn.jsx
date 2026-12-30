@@ -8,7 +8,9 @@ import './CommercePages.css'
 export default function PaymentReturn({ account }) {
   const { search } = useLocation()
   const params = new URLSearchParams(search)
-  const reference = params.get('reference') || params.get('paymentReference') || ''
+  let savedReference = ''
+  try { savedReference = JSON.parse(sessionStorage.getItem('vora-checkout-request') || 'null')?.reference || '' } catch {}
+  const reference = params.get('reference') || params.get('paymentReference') || params.get('checkout_id') || savedReference
   const { items, clear } = useCart()
   const [payment, setPayment] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const started = useRef(false)
@@ -41,7 +43,7 @@ export default function PaymentReturn({ account }) {
   const description = payment?.status === 'paid' ? 'Your payment is confirmed. Your orders are ready for the stores to process.' : payment?.status === 'failed' ? 'This payment has expired or failed. The reserved items have been released, and you can try checkout again.' : payment?.status === 'review' ? 'We need to review this payment before your orders can be processed. Please contact support with your payment reference.' : payment && !payment.checkout_url ? 'Your payment session is being checked. Please do not place the order again. If it does not update, contact support with the reference.' : 'Your payment has not been confirmed yet. If you completed payment, check again shortly; please don’t make a second payment.'
   return <main className="commerce-page section-shell"><section className="commerce-empty commerce-payment-result">
     {payment?.status === 'paid' ? <CheckCircle2 size={32}/> : payment?.status === 'review' ? <ShieldCheck size={32}/> : <Clock3 size={32}/>}
-    <span className="market-eyebrow">MONNIFY CHECKOUT</span><h1>{heading}<span>.</span></h1>
+    <span className="market-eyebrow">SECURE CHECKOUT</span><h1>{heading}<span>.</span></h1>
     {!account && account !== undefined ? <p>Sign in with the account used for checkout, then open your orders to check the payment.</p> : <p>{description}</p>}
     {reference && <p className="commerce-payment-reference">Reference: {reference}</p>}
     {error && <p className="commerce-alert" role="alert">{error}</p>}

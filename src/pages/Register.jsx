@@ -33,7 +33,7 @@ export default function Register({ onFooterVisibilityChange }) {
     setBusy(true); setError('')
     try { const response = await fetch('/api/account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'logout' }) }); if (!response.ok) throw new Error('Could not sign out. Please try again.'); setUser(null); window.dispatchEvent(new Event('vora:account-changed')) } catch (err) { setError(err.message) } finally { setBusy(false) }
   }
-  if (!loading && user?.role === 'buyer') return <BuyerDashboard user={user} onSignOut={logout} busy={busy} error={error}/>
+  if (!loading && user) return <BuyerDashboard user={user} onSignOut={logout} busy={busy} error={error}/>
   return <main className="account-page section-shell">
     <Link className="market-back" to="/"><ArrowLeft size={16}/> Back to home</Link>
     <section className="account-card account-selection" aria-labelledby="account-title">
