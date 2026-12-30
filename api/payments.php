@@ -17,6 +17,11 @@ if (($_GET['event'] ?? '') === 'bachs_webhook') {
         if (!$modes) vora_json(401, ['error'=>'Invalid event.']);
         $event = json_decode($raw, true);
         if (!is_array($event) || !is_array($event['data'] ?? null)) vora_json(400, ['error'=>'Invalid event.']);
+        if (in_array($event['type'] ?? '', ['refund.paid','dispute.created','dispute.updated','dispute.lost'], true)) {
+            if (count($modes) !== 1) throw new RuntimeException('Bachs event environment is ambiguous.');
+            vora_bachs_record_wallet_risk(vora_db(), $modes[0], $event);
+            vora_json(200, ['ok'=>true]);
+        }
         if (!in_array($event['type'] ?? '', ['collection.succeeded','collection.failed','collection.underpaid','checkout.expired'], true)) vora_json(200, ['ok'=>true]);
         $reference = $event['data']['reference'] ?? null;
         $checkout = $event['data']['checkout_id'] ?? null;
@@ -72,24 +77,8 @@ try {
         $key = $input['checkout_key'] ?? '';
         if ($amount === null || $amount < 100 || $amount > 100000000 || !is_string($key) || !preg_match('/^[a-f0-9-]{36}$/D', $key)) throw new InvalidArgumentException('Enter an amount between ₦1 and ₦1,000,000.');
         $settings = vora_bachs_settings();
-        $redirect = vora_bachs_redirect_url(); // Validate the public return host before creating a payment.
-        $db->beginTransaction();
-        $lock = $db->prepare('SELECT id FROM commerce_accounts WHERE id=? FOR UPDATE');
-        $lock->execute([$accountId]);
-        if (!$lock->fetchColumn()) throw new RuntimeException('Account unavailable.');
-        $stmt = $db->prepare('SELECT p.*,d.payment_id AS wallet_deposit FROM commerce_payments p LEFT JOIN commerce_wallet_deposits d ON d.payment_id=p.id WHERE p.buyer_id=? AND p.checkout_key=?');
-        $stmt->execute([$accountId,$key]); $payment = $stmt->fetch();
-        if ($payment) {
-            if (!$payment['wallet_deposit'] || (int)$payment['amount_minor'] !== $amount || $payment['environment'] !== $settings['mode']) throw new InvalidArgumentException('This funding request has changed. Please start a new one.');
-        } else {
-            $reference = 'vora-'.bin2hex(random_bytes(16));
-            $stmt = $db->prepare("INSERT INTO commerce_payments (buyer_id,checkout_key,payment_reference,amount_minor,currency,environment,provider) VALUES (?,?,?,?,'NGN',?,'bachs')");
-            $stmt->execute([$accountId,$key,$reference,$amount,$settings['mode']]);
-            $id = (int)$db->lastInsertId();
-            $db->prepare('INSERT INTO commerce_wallet_deposits (payment_id) VALUES (?)')->execute([$id]);
-            $payment = vora_payment_find($db, $reference, $accountId);
-        }
-        $db->commit();
+        vora_bachs_redirect_url(); // Validate the public return host before creating a payment.
+        $payment = vora_wallet_create_deposit($db, $accountId, $amount, $key, $settings['mode']);
         if ($payment['status'] === 'initializing') {
             try { $payment = vora_bachs_initialize($db, $payment, $user, null, vora_app_url().'/wallet?funding=return'); }
             catch (Throwable $error) { error_log('Vora wallet initialization: '.$error->getMessage()); $payment = vora_payment_find($db, $payment['payment_reference'], $accountId); }

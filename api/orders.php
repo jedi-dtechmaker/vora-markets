@@ -179,15 +179,11 @@ try {
             foreach ($groups as $group) $amount += $group['subtotal'] - $group['discount'];
             if ($amount <= 0 || $amount > 9999999999999) throw new InvalidArgumentException('Checkout requires a positive total within the supported limit.');
             $reference = 'vora-'.bin2hex(random_bytes(16));
-            if ($provider === 'wallet' && vora_wallet_balance($db, $accountId, $paymentSettings['mode']) < $amount) throw new InvalidArgumentException('Your wallet balance is too low for this order.');
             $stmt = $db->prepare('INSERT INTO commerce_payments (buyer_id,checkout_key,payment_reference,amount_minor,currency,environment,provider) VALUES (?,?,?,?,?,?,?)');
             $stmt->execute([$accountId,$key,$reference,$amount,$checkoutCurrency,$paymentSettings['mode'],$provider]);
             $paymentId = (int)$db->lastInsertId();
             if ($provider === 'wallet') {
-                $stmt = $db->prepare("UPDATE commerce_payments SET status='paid',provider_status='PAID',amount_paid_minor=?,paid_at=CURRENT_TIMESTAMP WHERE id=?");
-                $stmt->execute([$amount,$paymentId]);
-                $stmt = $db->prepare("INSERT INTO commerce_wallet_entries (account_id,environment,currency,amount_minor,payment_id,entry_type) VALUES (?,?,'NGN',?,?,'purchase')");
-                $stmt->execute([$accountId,$paymentSettings['mode'],-$amount,$paymentId]);
+                vora_wallet_pay($db, $accountId, $paymentSettings['mode'], $paymentId, $amount);
             }
             $payment = vora_payment_find($db, $reference, $accountId);
         }
