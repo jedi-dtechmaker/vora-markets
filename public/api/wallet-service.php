@@ -10,6 +10,8 @@ function vora_wallet_enabled(): bool {
         vora_bachs_settings();
         vora_bachs_redirect_url();
         $db = vora_db();
+        $db->query('SELECT payment_id FROM commerce_wallet_deposits LIMIT 0');
+        $db->query('SELECT payment_id FROM commerce_wallet_entries LIMIT 0');
         $db->query('SELECT payment_id FROM commerce_bachs_charges LIMIT 0');
         $db->query('SELECT event_id FROM commerce_bachs_risk_events LIMIT 0');
         return true;
